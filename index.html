@@ -1,0 +1,74 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VeilAgent — private payments for AI agents</title>
+<style>
+:root{--bg:#07090f;--card:#10141f;--line:#232a3d;--txt:#eef1f8;--mut:#9aa6bf;--acc:#f0b90b;--ok:#2ebd85;--bad:#f6465d}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(900px 500px at 80% -10%,#1c2440,var(--bg));color:var(--txt);font:16px/1.55 system-ui,sans-serif}
+.wrap{max-width:980px;margin:auto;padding:40px 20px 70px}
+h1{font-size:44px;margin:0 0 8px}h1 span{color:var(--acc)}.sub{color:var(--mut);max-width:640px;font-size:18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:28px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px}
+.card h2{margin:0 0 10px;font-size:18px}.mut{color:var(--mut)}b.acc{color:var(--acc)}
+button{background:var(--acc);border:0;border-radius:10px;padding:12px 18px;font-weight:700;cursor:pointer;font-size:15px}
+button.ghost{background:transparent;color:var(--txt);border:1px solid var(--line)}
+input{background:#0a0d16;color:var(--txt);border:1px solid var(--line);border-radius:8px;padding:6px 8px;width:90px;margin:4px 0 4px 8px;font:inherit}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+#out{white-space:pre-wrap;background:#0a0d16;border:1px solid var(--line);border-radius:12px;padding:16px;min-height:120px;font-family:ui-monospace,monospace;font-size:14px}
+.ok{color:var(--ok)}.bad{color:var(--bad)}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid var(--line);text-align:left}
+.pill{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:2px 10px;color:var(--mut);font-size:13px}
+</style></head><body><div class="wrap">
+<p class="pill">BNB Chain · AnomaPay shielded payments</p>
+<h1>Veil<span>Agent</span></h1>
+<p class="sub">Give your AI agent a spending policy — caps, an allowlist, human approval above a threshold — and let it pay people <b>privately</b>. The public chain never sees who was paid, or how much.</p>
+<div class="grid">
+<div class="card"><h2>Agent policy</h2>
+<p class="mut">Payees: allowlist only (Alice, Bob). Edit the limits — the agent obeys instantly:</p>
+<label class="mut">Per-payment cap <input id="cap" type="number" value="100" min="1"></label><br>
+<label class="mut">Daily cap <input id="daily" type="number" value="250" min="1"></label><br>
+<label class="mut">Human approval above <input id="thresh" type="number" value="50" min="0"></label>
+<p class="mut" id="spent">Spent today: 0 / 250 USDT</p></div>
+<div class="card"><h2>What the public chain sees</h2>
+<table><tr><th></th><th>Normal transfer</th><th>Shielded (AnomaPay)</th></tr>
+<tr><td>Who paid whom</td><td class="bad">public</td><td class="ok">hidden</td></tr>
+<tr><td>Amount</td><td class="bad">public</td><td class="ok">hidden</td></tr>
+<tr><td>Your audit log</td><td>public</td><td class="ok">private, yours only</td></tr></table></div>
+</div>
+<div class="card" style="margin-top:16px"><h2>Try the agent</h2>
+<p class="mut">Demo settlement is simulated and labelled — live shielded settlement plugs into the AnomaPay SDK adapter once backend credentials are issued. Policy checks below are real.</p>
+<div class="row">
+<button onclick="pay('alice',20)">Agent pays Alice 20</button>
+<button onclick="pay('bob',80)">Agent pays Bob 80</button>
+<button class="ghost" onclick="pay('mallory',10)">Agent pays stranger 10</button>
+<button class="ghost" onclick="pay('alice',150)">Agent pays Alice 150</button>
+</div><div id="out" style="margin-top:16px">Waiting for an agent payment request…</div></div>
+<div class="card" style="margin-top:16px"><h2>Private audit log <span class="pill">owner only</span></h2>
+<p class="mut">Every settled payment, visible to you and nobody else. On-chain, these are shielded: no payee, no amount.</p>
+<table><thead><tr><th>Payee</th><th>Amount</th><th>Memo</th><th>Fingerprint</th></tr></thead>
+<tbody id="log"><tr><td class="mut" colspan="4">No payments yet.</td></tr></tbody></table></div>
+</div>
+<script src="app.js"></script><script>
+const A='A'.repeat(60),B='B'.repeat(60),M='M'.repeat(60);
+const policy=VeilAgent.createPolicy({perPaymentCap:100,dailyCap:250,approvalThreshold:50,allowlist:[A,B]});
+for(const [id,key] of [['cap','perPaymentCap'],['daily','dailyCap'],['thresh','approvalThreshold']])
+  document.getElementById(id).addEventListener('input',e=>{policy[key]=Number(e.target.value)||0;render();});
+function render(){
+  document.getElementById('spent').textContent=`Spent today: ${policy.spentToday} / ${policy.dailyCap} USDT · ${policy.log.length} private audit entr${policy.log.length===1?'y':'ies'}`;
+  document.getElementById('log').innerHTML=policy.log.length?policy.log.map(e=>
+    `<tr><td>${e.payee}</td><td>${e.amount} ${e.token}</td><td>${e.memo||'—'}</td><td>${e.fingerprint}</td></tr>`).join('')
+    :'<tr><td class="mut" colspan="4">No payments yet.</td></tr>';
+}
+const names={alice:['Alice',A],bob:['Bob',B],mallory:['Stranger',M]};
+function pay(who,amount){
+  const [label,payAddress]=names[who];
+  let r=VeilAgent.settle(policy,{payAddress,amount,label,memo:'agent task payment'},false);
+  let lines=[`Agent request: pay ${label} ${amount} USDT`];
+  if(r.status==='pending-approval'){lines.push('Policy: above approval threshold — asking human…');
+    if(confirm(`Approve agent payment of ${amount} USDT to ${label}?`)){
+      r=VeilAgent.settle(policy,{payAddress,amount,label,memo:'agent task payment'},true);lines.push('Human: approved.');
+    }else lines.push('Human: rejected. Nothing sent.');}
+  if(r.status==='settled-simulated')lines.push(`Settled (simulated shielded transfer) · audit fingerprint ${r.entry.fingerprint}`,'Public chain sees: neither payee nor amount.');
+  if(r.status==='denied')lines.push('Policy DENIED: '+r.reasons.join('; '));
+  document.getElementById('out').textContent=lines.join('\n');
+  render();
+}
+</script></body></html>
